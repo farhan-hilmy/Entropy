@@ -40,6 +40,15 @@ func Dependency(ctx context.Context, kind, address string, redirect bool) error 
 	return fmt.Errorf("no check for kind %q", kind)
 }
 
+// Upstream checks that the real dependency, behind the proxy, accepts TCP
+// connections. Used after a check through the proxy fails, to tell "the
+// dependency is down" from "the proxy can't get an answer from it".
+func Upstream(ctx context.Context, address string) error {
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	return withConn(ctx, address, func(net.Conn) error { return nil })
+}
+
 // Service checks the health URL if there is one, otherwise that the port accepts connections.
 func Service(ctx context.Context, baseURL, healthCheck string) error {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)

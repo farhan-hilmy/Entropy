@@ -212,6 +212,14 @@ func (c *Client) RunCommand(ctx context.Context, service, command string) (Comma
 type Status struct {
 	State  string `json:"state"`
 	Detail string `json:"detail"`
+	Hint   string `json:"hint"`
+}
+
+type Problem struct {
+	Kind    string `json:"kind"`
+	Subject string `json:"subject"`
+	Detail  string `json:"detail"`
+	Hint    string `json:"hint"`
 }
 
 type Environment struct {
@@ -231,6 +239,7 @@ type Environment struct {
 	} `json:"lastSync"`
 	Dependencies []Dependency `json:"dependencies"`
 	Services     []Service    `json:"services"`
+	Problems     []Problem    `json:"problems"`
 }
 
 type Dependency struct {
@@ -312,6 +321,7 @@ type Experiment struct {
 		Note              string   `json:"note"`
 		MinMaxDurationSec int      `json:"minMaxDurationSec"`
 	} `json:"timing"`
+	Blockers []string `json:"blockers"`
 }
 
 type Run struct {

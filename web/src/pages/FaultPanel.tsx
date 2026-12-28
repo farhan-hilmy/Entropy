@@ -91,10 +91,13 @@ export function FaultPanel({ d, onChanged }: { d: Dependency; onChanged: () => v
             )}
           </div>
           <div className="edit-actions">
-            <button className="btn primary" disabled={busy || d.missing} onClick={() => act(() => api.startFault(d.name, toSpec(form)))}>
+            <button className="btn primary" disabled={busy || d.missing || d.status.state === 'unreachable'}
+              onClick={() => act(() => api.startFault(d.name, toSpec(form)))}>
               {busy ? 'Starting…' : 'Start fault'}
             </button>
-            {d.usedBy.length > 0 && <span className="hint">Affects {d.usedBy.join(', ')} only if they connect through the proxy.</span>}
+            {d.status.state === 'unreachable'
+              ? <span className="hint">{d.name} is already unreachable, so a fault would show nothing. Fix it first (see Last check above).</span>
+              : d.usedBy.length > 0 && <span className="hint">Affects {d.usedBy.join(', ')} only if they connect through the proxy.</span>}
           </div>
         </>
       )}

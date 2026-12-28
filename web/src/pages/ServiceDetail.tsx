@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api, type Command, type CommandRun, type Environment, type Service, type ServiceFields } from '../api'
 import { EditFooter, Field, TextInput, useConfigForm, type ConfigForm } from '../editing'
 import { navigate } from '../route'
-import { StatusLabel, timeAgo } from '../ui'
+import { Explanation, StatusLabel, timeAgo } from '../ui'
 
 // How the service's health is checked; the file says it through which fields are set.
 type HealthMode = 'port' | 'path' | 'command'
@@ -70,7 +70,13 @@ export function ServiceDetail({ env, name, onChanged }: { env: Environment; name
                 <span key={d}>{i > 0 && ', '}<a onClick={() => navigate(`/dependencies/${encodeURIComponent(d)}`)}>{d}</a></span>
               ))}
             </dd>
-            <dt>Last check</dt><dd>{timeAgo(s.status.checkedAt)}{s.status.detail && <div className="muted small">{s.status.detail}</div>}</dd>
+            <dt>Last check</dt>
+            <dd>
+              {timeAgo(s.status.checkedAt)}
+              {s.status.state === 'unreachable'
+                ? <Explanation detail={s.status.detail} hint={s.status.hint} raw={s.status.raw} />
+                : s.status.detail && <div className="muted small">{s.status.detail}</div>}
+            </dd>
           </dl>
         )}
         {!s.missing && <EditFooter f={edit} />}

@@ -163,6 +163,46 @@ func TestHealthStatus(t *testing.T) {
 	}
 }
 
+func TestUpstreamProblemTellsTheDependencyFromTheProxy(t *testing.T) {
+	d := store.Dependency{Name: "redis", Kind: "redis", Upstream: "localhost:16379"}
+
+	down := upstreamProblem(d, errors.New("connection refused"), true)
+	if !strings.Contains(down.Detail, "Nothing answers at localhost:16379") || !strings.Contains(down.Hint, "container running") {
+		t.Errorf("upstream down, in a container: %+v", down)
+	}
+	if h := upstreamProblem(d, errors.New("refused"), false).Hint; strings.Contains(h, "container") || !strings.Contains(h, "localhost:16379") {
+		t.Errorf("upstream down, not a container: hint %q should name the address and not a container", h)
+	}
+	wrong := upstreamProblem(d, nil, false)
+	if !strings.Contains(wrong.Detail, "doesn't answer like redis") || !strings.Contains(wrong.Hint, "kind") {
+		t.Errorf("upstream answers TCP but not the protocol: %+v", wrong)
+	}
+}
+
+func TestProblemsExplainADegradedEnvironment(t *testing.T) {
+	v := View{
+		Toxiproxy: ToxiproxyView{Status: Status{State: Reachable}, Builtin: true},
+		Dependencies: []DependencyView{
+			{Dependency: store.Dependency{Name: "redis"}, Status: Status{State: Unreachable, Detail: "Nothing answers", Hint: "Start it", Raw: "wsarecv"}},
+			{Dependency: store.Dependency{Name: "mongodb"}, Status: Status{State: Reachable}},
+			{Dependency: store.Dependency{Name: "pg"}, Status: Status{State: FaultActive}}, // on purpose: not a problem
+			{Dependency: store.Dependency{Name: "old", Missing: true}, Status: Status{State: Unreachable}},
+		},
+		Services: []ServiceView{{Service: store.Service{Name: "oauth"}, Status: Status{State: Unreachable, Detail: "timed out"}}},
+	}
+	got := problems(v)
+	if len(got) != 2 || got[0] != (Problem{Kind: "dependency", Subject: "redis", Detail: "Nothing answers", Hint: "Start it", Raw: "wsarecv"}) ||
+		got[1].Kind != "service" || got[1].Subject != "oauth" {
+		t.Errorf("problems = %+v; want redis, then oauth", got)
+	}
+
+	// With Toxiproxy down every dependency fails too: only Toxiproxy is listed.
+	v.Toxiproxy = ToxiproxyView{API: "http://127.0.0.1:8474", Status: Status{State: Unreachable, Detail: "refused"}, Auto: true}
+	if got := problems(v); len(got) != 1 || got[0].Kind != "toxiproxy" || !strings.Contains(got[0].Hint, "container") {
+		t.Errorf("problems with Toxiproxy down = %+v; want only Toxiproxy's", got)
+	}
+}
+
 func TestLastLineSkipsBrunoSummary(t *testing.T) {
 	// Real `bru run` output (Windows line endings) for a service that isn't running.
 	bruno := "Oauth Service\\Access Token B2B (connect ECONNREFUSED 127.0.0.1:8080)\r\n\r\n" +

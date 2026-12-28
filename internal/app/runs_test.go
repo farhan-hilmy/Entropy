@@ -430,6 +430,34 @@ func TestPreflightStopsAtADownServiceBeforeAnyRouteCheck(t *testing.T) {
 	}
 }
 
+func TestExperimentsListSaysWhyARunWouldBeInconclusive(t *testing.T) {
+	f := newRunFixture(t, outageExperiment())
+	ctx := context.Background()
+	blockers := func() []string {
+		t.Helper()
+		exps, err := f.app.Experiments(ctx)
+		if err != nil || len(exps) != 1 {
+			t.Fatalf("Experiments() = %v, %v", exps, err)
+		}
+		return exps[0].Blockers
+	}
+	if b := blockers(); len(b) != 0 {
+		t.Fatalf("everything is up: blockers = %q, want none", b)
+	}
+
+	f.app.deps = map[string]Status{"redis": {State: Unreachable, Detail: "Nothing answers at redis:6379, the real redis.", Hint: "Is redis's container running?"}}
+	f.app.services = map[string]Status{"oauth": {State: Unreachable, Detail: "connect ECONNREFUSED", CheckedAt: time.Now()}}
+	b := blockers()
+	if len(b) != 2 || !strings.HasPrefix(b[0], "oauth isn't healthy") ||
+		!strings.Contains(b[1], "redis isn't Reachable") || !strings.Contains(b[1], "Is redis's container running?") {
+		t.Fatalf("blockers = %q; want oauth's, then redis's with its hint", b)
+	}
+	// The run itself stops at the same first reason.
+	if r := f.runToEnd(t); r.Verdict != VerdictInconclusive || r.Reason != b[0] {
+		t.Errorf("run: %s (%s); want inconclusive with %q", r.Verdict, r.Reason, b[0])
+	}
+}
+
 func TestRouteCheckUsesTheExperimentsOwnRequest(t *testing.T) {
 	// The experiment only has HTTP request triggers (GET /token); oauth also
 	// has a health URL. The route check must use the request, not /health.

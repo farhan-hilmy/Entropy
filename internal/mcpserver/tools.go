@@ -122,6 +122,16 @@ func (t *tools) status(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (
 	for _, w := range env.LastSync.Warnings {
 		fmt.Fprintf(&b, "Config warning: %s\n", w)
 	}
+	if len(env.Problems) > 0 {
+		b.WriteString("\nNeeds attention:\n")
+		for _, p := range env.Problems {
+			fmt.Fprintf(&b, "- %s: %s", p.Subject, p.Detail)
+			if p.Hint != "" {
+				fmt.Fprintf(&b, " %s", p.Hint)
+			}
+			b.WriteString("\n")
+		}
+	}
 
 	b.WriteString("\nDependencies:\n")
 	if len(env.Dependencies) == 0 {
@@ -135,7 +145,7 @@ func (t *tools) status(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (
 		if d.Fault != nil {
 			fmt.Fprintf(&b, "; FAULT %s until %s", d.Fault.Type, d.Fault.EndsAt.Local().Format("15:04:05"))
 		}
-		if !d.Ready && d.NotReadyReason != "" {
+		if !d.Ready && d.NotReadyReason != "" && d.Status.State != "unreachable" { // unreachable: state() said why
 			fmt.Fprintf(&b, "; not ready: %s", d.NotReadyReason)
 		}
 		if len(d.UsedBy) > 0 {
@@ -207,6 +217,9 @@ func (t *tools) listExperiments(ctx context.Context, _ *mcp.CallToolRequest, _ n
 		}
 		for _, w := range e.Timing.Warnings {
 			fmt.Fprintf(&b, "    timing warning: %s\n", w)
+		}
+		for _, x := range e.Blockers {
+			fmt.Fprintf(&b, "    can't run now (it would be inconclusive): %s\n", x)
 		}
 	}
 	if n == 0 {

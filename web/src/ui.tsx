@@ -23,9 +23,26 @@ export function StatusLabel({ status, missing }: { status: Status; missing?: boo
   }
   const [label, tone] = labels[status.state]
   return (
-    <span className="status" title={status.detail}>
+    <span className="status" title={[status.detail, status.hint].filter(Boolean).join('\n')}>
       <Dot tone={tone} /> {label}
     </span>
+  )
+}
+
+// Explanation shows what is wrong, what to do about it, and the technical
+// error behind it, folded away.
+export function Explanation({ detail, hint, raw }: { detail?: string; hint?: string; raw?: string }) {
+  return (
+    <div className="explanation small">
+      {detail && <div>{detail}</div>}
+      {hint && <div className="hint">→ {hint}</div>}
+      {raw && raw !== detail && (
+        <details>
+          <summary className="muted">Technical details</summary>
+          <code>{raw}</code>
+        </details>
+      )}
+    </div>
   )
 }
 

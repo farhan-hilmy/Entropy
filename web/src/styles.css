@@ -198,6 +198,19 @@ table.timeline td:first-child { white-space: nowrap; width: 70px; }
 .legend .trend-dot { cursor: default; }
 .timing-warning { background: var(--warn-soft); border-radius: 4px; padding: 4px 8px; margin-top: 4px; max-width: 560px; }
 
+.explanation { margin-top: 2px; display: flex; flex-direction: column; gap: 2px; }
+.explanation .hint { font-weight: 500; }
+.explanation details summary { cursor: pointer; }
+.explanation details code { display: block; white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
+.problems { border-left: 3px solid var(--bad); }
+.problems .problem { padding: 8px 0; border-top: 1px solid var(--border, rgba(127, 127, 127, 0.2)); }
+.problems .problem:first-of-type { border-top: none; }
+.problems .problem .name { font-weight: 600; }
+.blockers { background: var(--bad-soft); border-radius: 4px; padding: 6px 10px; }
+tr.has-blockers td { border-bottom: none; }
+tr.blockers-row td { padding-top: 0; }
+.blockers ul { margin: 2px 0 0; padding-left: 18px; }
+
 @media (max-width: 760px) {
   .sidebar { display: none; }
   main { padding: 16px; }
