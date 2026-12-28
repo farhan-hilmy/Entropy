@@ -251,6 +251,9 @@ type ExperimentView struct {
 	Recent  []store.Run `json:"recent"`  // the latest runs, newest first, for its trend
 	Running bool        `json:"running"` // its run is in progress now
 	Timing  Timing      `json:"timing"`  // whether its requests fit, from measured durations
+	// Blockers are why a run started now would end inconclusive before it
+	// breaks anything (see blockers); empty when it can run.
+	Blockers []string `json:"blockers"`
 }
 
 // recentRunsPerExperiment is how many runs an experiment's trend shows.
@@ -265,14 +268,25 @@ func (a *App) Experiments(ctx context.Context) ([]ExperimentView, error) {
 	if err != nil {
 		return nil, err
 	}
+	deps, err := a.store.Dependencies(ctx)
+	if err != nil {
+		return nil, err
+	}
 	active := a.activeRunID()
 	out := make([]ExperimentView, 0, len(exps))
 	for _, e := range exps {
-		v := ExperimentView{Experiment: e, Recent: []store.Run{}, Timing: a.timingFor(ctx, e, svcs)}
+		v := ExperimentView{Experiment: e, Recent: []store.Run{}, Timing: a.timingFor(ctx, e, svcs), Blockers: []string{}}
 		if runs, err := a.store.Runs(ctx, e.Name, recentRunsPerExperiment); err == nil && len(runs) > 0 {
 			v.Recent = runs
 			v.LastRun = &runs[0]
 			v.Running = runs[0].ID == active
+		}
+		// While a run is on, its own faults would show as blockers of every
+		// experiment; the UI says that a run is in progress instead.
+		if !e.Missing && active == "" {
+			if b := a.blockers(buildSnapshot(e.Definition, deps, svcs)); b != nil {
+				v.Blockers = b
+			}
 		}
 		out = append(out, v)
 	}
@@ -307,15 +321,20 @@ func (a *App) ExperimentRuns(ctx context.Context, experiment string) ([]store.Ru
 }
 
 func (a *App) snapshot(ctx context.Context, e config.Experiment) (runSnapshot, error) {
-	snap := runSnapshot{Experiment: e, Services: map[string]store.Service{}, Dependencies: map[string]store.Dependency{}}
 	deps, err := a.store.Dependencies(ctx)
 	if err != nil {
-		return snap, err
+		return runSnapshot{}, err
 	}
 	svcs, err := a.store.Services(ctx)
 	if err != nil {
-		return snap, err
+		return runSnapshot{}, err
 	}
+	return buildSnapshot(e, deps, svcs), nil
+}
+
+// buildSnapshot is the experiment with the dependencies and services it uses.
+func buildSnapshot(e config.Experiment, deps []store.Dependency, svcs []store.Service) runSnapshot {
+	snap := runSnapshot{Experiment: e, Services: map[string]store.Service{}, Dependencies: map[string]store.Dependency{}}
 	for _, f := range e.Faults {
 		for _, d := range deps {
 			if d.Name == f.Dependency {
@@ -337,7 +356,7 @@ func (a *App) snapshot(ctx context.Context, e config.Experiment) (runSnapshot, e
 			snap.Services[s.Name] = s
 		}
 	}
-	return snap, nil
+	return snap
 }
 
 // result is one execution of a trigger.
@@ -530,26 +549,10 @@ func (r *runner) event(typ, message string, data any) {
 // services are healthy, the dependencies reachable and free, then each
 // service that uses a faulted dependency goes through its proxy.
 func (r *runner) preflight(ctx context.Context) string {
-	for _, name := range slices.Sorted(maps.Keys(r.snap.Services)) {
-		s := r.snap.Services[name]
-		if s.Missing {
-			return fmt.Sprintf("service %s is not in the config file", name)
-		}
-		if why := r.a.recentlyUnhealthy(s); why != "" {
-			return fmt.Sprintf("%s isn't healthy (%s), so the experiment can't say anything about it. Start it, then run again.", name, why)
-		}
+	if b := r.a.blockers(r.snap); len(b) > 0 {
+		return b[0]
 	}
 	for _, f := range r.exp.Faults {
-		d, ok := r.snap.Dependencies[f.Dependency]
-		if !ok || d.Missing {
-			return fmt.Sprintf("dependency %s is not in the config file", f.Dependency)
-		}
-		if _, busy := r.a.faults.Active()[f.Dependency]; busy {
-			return fmt.Sprintf("%s already has a fault; stop it first", f.Dependency)
-		}
-		if st := r.a.lastDepStatus(f.Dependency); st.State != Reachable {
-			return fmt.Sprintf("%s isn't Reachable through its proxy (%s%s)", f.Dependency, st.State, prefixed(": ", st.Detail))
-		}
 		r.event("system", f.Dependency+" is Reachable through its proxy", nil)
 	}
 	// A service that doesn't go through the proxy would make the run pass for
@@ -574,6 +577,45 @@ func (r *runner) preflight(ctx context.Context) string {
 		}
 	}
 	return ""
+}
+
+// blockers are the reasons, known from the latest checks, why a run of the
+// snapshot's experiment would end inconclusive before it breaks anything:
+// cheapest first, the services are healthy, then the dependencies it faults
+// are in the config, free and reachable through their proxies. It doesn't
+// include the route check, which sends real requests and runs in preflight.
+func (a *App) blockers(snap runSnapshot) []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(snap.Services)) {
+		s := snap.Services[name]
+		if s.Missing {
+			out = append(out, fmt.Sprintf("service %s is not in the config file", name))
+			continue
+		}
+		if why := a.recentlyUnhealthy(s); why != "" {
+			out = append(out, fmt.Sprintf("%s isn't healthy (%s), so the experiment can't say anything about it. Start it, then run again.", name, strings.TrimSuffix(why, ".")))
+		}
+	}
+	active := a.faults.Active()
+	for _, f := range snap.Experiment.Faults {
+		d, ok := snap.Dependencies[f.Dependency]
+		if !ok || d.Missing {
+			out = append(out, fmt.Sprintf("dependency %s is not in the config file", f.Dependency))
+			continue
+		}
+		if _, busy := active[f.Dependency]; busy {
+			out = append(out, fmt.Sprintf("%s already has a fault; stop it first", f.Dependency))
+			continue
+		}
+		if st := a.lastDepStatus(f.Dependency); st.State != Reachable {
+			why := st.Detail
+			if why == "" {
+				why = strings.ReplaceAll(string(st.State), "_", " ")
+			}
+			out = append(out, fmt.Sprintf("%s isn't Reachable through its proxy: %s%s", f.Dependency, why, prefixed(" ", st.Hint)))
+		}
+	}
+	return out
 }
 
 // servicesUsing is the experiment's trigger services that use the dependency.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { api, type Environment, type Experiment, type ExperimentDefinition } from '../api'
 import { navigate } from '../route'
 import { RunBadge, timeAgo, Trend } from '../ui'
@@ -65,7 +65,8 @@ export function ExperimentsList({ env }: { env: Environment }) {
           </thead>
           <tbody>
             {experiments.map((x) => (
-              <tr key={x.name}>
+              <Fragment key={x.name}>
+              <tr className={(x.blockers ?? []).length > 0 ? 'has-blockers' : undefined}>
                 <td>
                   <div className="name">{x.name}</div>
                   {x.definition.description && <div className="muted small">{x.definition.description}</div>}
@@ -91,12 +92,25 @@ export function ExperimentsList({ env }: { env: Environment }) {
                     <button className="btn" onClick={() => navigate(`/experiments/${encodeURIComponent(x.name)}/edit`)} disabled={x.missing}>
                       Edit
                     </button>
-                    <button className="btn primary" onClick={() => start(x.name)} disabled={x.missing || !!env.activeRun || starting !== ''}>
+                    <button className="btn primary" onClick={() => start(x.name)}
+                      disabled={x.missing || !!env.activeRun || starting !== '' || (x.blockers ?? []).length > 0}
+                      title={(x.blockers ?? []).length > 0 ? 'Fix what is listed under the experiment first' : undefined}>
                       {starting === x.name ? 'Starting…' : 'Run'}
                     </button>
                   </div>
                 </td>
               </tr>
+              {(x.blockers ?? []).length > 0 && (
+                <tr className="blockers-row">
+                  <td colSpan={6}>
+                    <div className="blockers small">
+                      <strong>Can't run yet:</strong> it would end inconclusive.
+                      <ul>{x.blockers.map((b) => <li key={b}>{b}</li>)}</ul>
+                    </div>
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>

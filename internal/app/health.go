@@ -119,15 +119,20 @@ func healthStatus(cmd store.Command, res command.Result) Status {
 	now := time.Now().UTC()
 	switch {
 	case res.Err != nil:
-		return Status{State: Unreachable, Detail: fmt.Sprintf("could not run %s: %v", cmd.Name, res.Err), CheckedAt: now}
+		return Status{State: Unreachable, Detail: fmt.Sprintf("could not run %s: %v", cmd.Name, res.Err),
+			Hint: fmt.Sprintf("Check %s's run and cwd in the config file.", cmd.Name), CheckedAt: now}
 	case res.TimedOut:
-		return Status{State: Unreachable, Detail: fmt.Sprintf("%s timed out after %ds", cmd.Name, cmd.TimeoutSec), CheckedAt: now}
+		return Status{State: Unreachable,
+			Detail:    fmt.Sprintf("Health command %s timed out after %ds, so Entropy can't tell whether the service is up.", cmd.Name, cmd.TimeoutSec),
+			Hint:      fmt.Sprintf("Run %s from the service's page to see where it hangs. If the service is only slow, raise its timeoutSec.", cmd.Name),
+			CheckedAt: now}
 	case res.ExitCode != 0:
 		detail := fmt.Sprintf("%s exited with code %d", cmd.Name, res.ExitCode)
 		if line := lastLine(res.Output); line != "" {
 			detail += ": " + line
 		}
-		return Status{State: Unreachable, Detail: detail, CheckedAt: now}
+		return Status{State: Unreachable, Detail: detail,
+			Hint: fmt.Sprintf("Is the service running? Run %s from the service's page to see its whole output.", cmd.Name), CheckedAt: now}
 	}
 	return Status{State: Reachable, Detail: cmd.Name + " passed", CheckedAt: now}
 }

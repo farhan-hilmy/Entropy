@@ -1,7 +1,7 @@
 import type { DependencyFields, Environment } from '../api'
 import { EditFooter, Field, TextInput, useConfigForm, type ConfigForm } from '../editing'
 import { navigate } from '../route'
-import { StatusLabel, timeAgo } from '../ui'
+import { Explanation, StatusLabel, timeAgo } from '../ui'
 import { FaultPanel } from './FaultPanel'
 import { RoutesPanel } from './RoutesPanel'
 
@@ -47,8 +47,17 @@ export function DependencyDetail({ env, name, onChanged }: { env: Environment; n
             <dt>Upstream (real)</dt><dd><code>{d.upstream}</code></dd>
             <dt>Proxy listens on</dt><dd><code>{d.listen}</code></dd>
             {d.redirect && (<><dt>Hosts-file redirect</dt><dd>Required: hostname must resolve to 127.0.0.1</dd></>)}
-            <dt>Last check</dt><dd>{timeAgo(d.status.checkedAt)}{d.status.detail && <div className="muted small">{d.status.detail}</div>}</dd>
-            <dt>Experiment-ready</dt><dd>{d.ready ? 'Yes' : <>No <span className="muted">— {d.notReadyReason}</span></>}</dd>
+            <dt>Last check</dt>
+            <dd>
+              {timeAgo(d.status.checkedAt)}
+              {d.status.state !== 'reachable' && <Explanation detail={d.status.detail} hint={d.status.hint} raw={d.status.raw} />}
+            </dd>
+            <dt>Experiment-ready</dt>
+            <dd>
+              {d.ready ? 'Yes' : d.status.state === 'unreachable'
+                ? <>No <span className="muted small">— see Last check above</span></>
+                : <>No <span className="muted">— {d.notReadyReason}</span></>}
+            </dd>
           </dl>
         )}
         {!d.missing && <EditFooter f={edit} />}

@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { api, type Environment, type EnvironmentFields, type SyncResult } from '../api'
+import { api, type Environment, type EnvironmentFields, type Problem, type SyncResult } from '../api'
 import { EditFooter, Field, TextInput, useConfigForm } from '../editing'
 import { navigate } from '../route'
-import { StatusLabel, timeAgo } from '../ui'
+import { Dot, Explanation, StatusLabel, timeAgo } from '../ui'
 
 export function Overview({ env, onSynced }: { env: Environment; onSynced: () => void }) {
   const edit = useConfigForm<EnvironmentFields>(
@@ -50,16 +50,12 @@ export function Overview({ env, onSynced }: { env: Environment; onSynced: () => 
 
       {syncError && <div className="banner error">Sync failed: {syncError}</div>}
       {result && <SyncReport result={result} onDismiss={() => setResult(null)} />}
-      {env.toxiproxy.status.state === 'unreachable' && !env.toxiproxy.builtin && (
-        <div className="banner error">
-          <span>
-            Toxiproxy is not reachable at <code>{env.toxiproxy.api}</code>.{' '}
-            {env.toxiproxy.auto
-              ? 'Start it: Entropy looks for it again every 15 seconds.'
-              : <>Start it, then press Sync. If its address changed (e.g. the Podman VM's, after a reboot), edit it under
-                Settings below, or use <code>http://auto:8474</code> to detect it.</>}
-          </span>
-        </div>
+      <Problems problems={env.problems ?? []} />
+      {env.activeFaults > 0 && (
+        <p className="muted small">
+          {env.activeFaults} dependenc{env.activeFaults === 1 ? 'y has a fault' : 'ies have faults'} from Entropy on purpose; they're
+          removed when their time is up.
+        </p>
       )}
 
       <section className="panel">
@@ -134,6 +130,36 @@ export function Overview({ env, onSynced }: { env: Environment; onSynced: () => 
         </section>
       </div>
     </>
+  )
+}
+
+// Problems says why the environment isn't ready: one line per thing that's
+// down, with what to do, linking to its page.
+function Problems({ problems }: { problems: Problem[] }) {
+  if (problems.length === 0) return null
+  const open = (p: Problem) => {
+    if (p.kind === 'dependency') navigate(`/dependencies/${encodeURIComponent(p.subject)}`)
+    if (p.kind === 'service') navigate(`/services/${encodeURIComponent(p.subject)}`)
+  }
+  return (
+    <section className="panel problems">
+      <h2>Needs attention</h2>
+      <p className="muted small">
+        Experiments that use {problems.length === 1 ? 'this' : 'these'} would end inconclusive until {problems.length === 1 ? 'it is' : 'they are'} fixed.
+      </p>
+      {problems.map((p) => (
+        <div key={p.kind + p.subject} className="problem">
+          <div>
+            <Dot tone="bad" />{' '}
+            {p.kind === 'dependency' || p.kind === 'service'
+              ? <a className="name" onClick={() => open(p)}>{p.subject}</a>
+              : <span className="name">{p.subject}</span>}{' '}
+            <span className="muted small">{p.kind}</span>
+          </div>
+          <Explanation detail={p.detail} hint={p.hint} raw={p.raw} />
+        </div>
+      ))}
+    </section>
   )
 }
 

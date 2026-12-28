@@ -264,6 +264,14 @@ func spa(ui fs.FS) http.Handler {
 				r.URL.Path = "/"
 			}
 		}
+		// Embedded files have no modification time, so without this a browser
+		// may keep an old index.html, and with it an old UI, after an upgrade.
+		// Files under assets/ have a content hash in their name.
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		files.ServeHTTP(w, r)
 	})
 }

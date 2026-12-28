@@ -37,8 +37,14 @@ const (
 )
 
 type Status struct {
-	State     State     `json:"state"`
-	Detail    string    `json:"detail,omitempty"`
+	State State `json:"state"`
+	// Detail says in plain words what is wrong (or what passed).
+	Detail string `json:"detail,omitempty"`
+	// Hint is what to do about it, when Entropy can tell.
+	Hint string `json:"hint,omitempty"`
+	// Raw is the technical error behind Detail, e.g. a socket error, when it
+	// says more than Detail does.
+	Raw       string    `json:"raw,omitempty"`
 	CheckedAt time.Time `json:"checkedAt,omitzero"`
 }
 
@@ -386,7 +392,7 @@ func (a *App) checkAll(ctx context.Context) {
 			if a.isVerifying(d.Name) {
 				st = a.lastDepStatus(d.Name) // its check would add to the traffic being measured
 			} else {
-				st = checkDependency(ctx, d, proxies, tpErr, proxyErrs[d.Name])
+				st = checkDependency(ctx, d, proxies, tpErr, proxyErrs[d.Name], a.containerUpstream(d))
 			}
 			mu.Lock()
 			depStatus[d.Name] = st
@@ -403,7 +409,8 @@ func (a *App) checkAll(ctx context.Context) {
 		wg.Go(func() {
 			st := Status{State: Reachable, CheckedAt: time.Now().UTC()}
 			if err := checks.Service(ctx, s.BaseURL, s.HealthCheck); err != nil {
-				st = Status{State: Unreachable, Detail: err.Error(), CheckedAt: st.CheckedAt}
+				st = Status{State: Unreachable, Detail: err.Error(),
+					Hint: fmt.Sprintf("Start %s, or fix its baseUrl (%s) in the config file if it runs elsewhere.", s.Name, s.BaseURL), CheckedAt: st.CheckedAt}
 			}
 			mu.Lock()
 			svcStatus[s.Name] = st
@@ -455,7 +462,7 @@ func (a *App) restoreProxies(ctx context.Context, tp *toxiproxy.Client, deps []s
 
 // checkDependency reports d's status. proxyErr is why its proxy couldn't be
 // created, if it couldn't.
-func checkDependency(ctx context.Context, d store.Dependency, proxies map[string]toxiproxy.Proxy, tpErr error, proxyErr string) Status {
+func checkDependency(ctx context.Context, d store.Dependency, proxies map[string]toxiproxy.Proxy, tpErr error, proxyErr string, container bool) Status {
 	now := time.Now().UTC()
 	if tpErr != nil {
 		return Status{State: Unreachable, Detail: "Toxiproxy is not reachable", CheckedAt: now}
@@ -476,9 +483,40 @@ func checkDependency(ctx context.Context, d store.Dependency, proxies map[string
 		return Status{State: FaultActive, Detail: "toxics active: " + strings.Join(names, ", "), CheckedAt: now}
 	}
 	if err := checks.Dependency(ctx, d.Kind, d.Address, d.Redirect); err != nil {
-		return Status{State: Unreachable, Detail: err.Error(), CheckedAt: now}
+		st := upstreamProblem(d, checks.Upstream(ctx, d.Upstream), container)
+		st.Raw, st.CheckedAt = err.Error(), now
+		return st
 	}
 	return Status{State: Reachable, CheckedAt: now}
+}
+
+// upstreamProblem explains a check through d's proxy that failed, given
+// whether its upstream accepts connections (upstreamErr nil) and whether the
+// upstream is a container's published port (its host is auto).
+func upstreamProblem(d store.Dependency, upstreamErr error, container bool) Status {
+	if upstreamErr != nil {
+		hint := fmt.Sprintf("Check that %s is running and that this machine can reach %s.", d.Name, d.Upstream)
+		if container {
+			hint = fmt.Sprintf("Is %s's container running? Start it (e.g. podman compose up -d, or podman start <container>); Entropy finds it again within about %d s.",
+				d.Name, int(RedetectInterval.Seconds()))
+		}
+		return Status{State: Unreachable, Detail: fmt.Sprintf("Nothing answers at %s, the real %s. The proxy is fine.", d.Upstream, d.Name), Hint: hint}
+	}
+	return Status{State: Unreachable,
+		Detail: fmt.Sprintf("Something accepts connections at %s, but doesn't answer like %s through the proxy.", d.Upstream, d.Kind),
+		Hint:   fmt.Sprintf("Check that upstream points at %s's %s port, and that kind (%s) is what runs there.", d.Name, d.Kind, d.Kind)}
+}
+
+// containerUpstream reports whether d's upstream is a container's published
+// port found by auto-detection, rather than an address written in the config.
+func (a *App) containerUpstream(d store.Dependency) bool {
+	_, port, err := net.SplitHostPort(d.Upstream)
+	if err != nil {
+		return false
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.autoPort != "" || slices.Contains(a.autoUpstreams, port)
 }
 
 type View struct {
@@ -492,6 +530,18 @@ type View struct {
 	Dependencies []DependencyView `json:"dependencies"`
 	Services     []ServiceView    `json:"services"`
 	ActiveRun    string           `json:"activeRun,omitempty"` // the id of the experiment run in progress
+	// Problems say why Status isn't ready, one per thing that's down, with
+	// what to do. A fault Entropy applied on purpose isn't a problem.
+	Problems []Problem `json:"problems"`
+}
+
+// Problem is one thing in the environment that is down.
+type Problem struct {
+	Kind    string `json:"kind"`    // toxiproxy | dependency | service | config
+	Subject string `json:"subject"` // the dependency's or service's name
+	Detail  string `json:"detail"`
+	Hint    string `json:"hint,omitempty"`
+	Raw     string `json:"raw,omitempty"`
 }
 
 type ToxiproxyView struct {
@@ -611,7 +661,39 @@ func (a *App) View(ctx context.Context) (View, error) {
 		v.Dependencies = append(v.Dependencies, dv)
 	}
 	v.Status = environmentStatus(tpStatus.State, states)
+	v.Problems = problems(v)
 	return v, nil
+}
+
+// problems lists what is down in v, Toxiproxy first since everything else
+// depends on it, then dependencies, then services.
+func problems(v View) []Problem {
+	out := []Problem{}
+	if v.LastSync.Error != "" {
+		out = append(out, Problem{Kind: "config", Subject: v.ConfigPath, Detail: "The config file has problems; the last good version is in use.",
+			Hint: "Fix it, then press Sync.", Raw: v.LastSync.Error})
+	}
+	if st := v.Toxiproxy.Status; st.State == Unreachable {
+		hint := "Start it, then press Sync. If its address changed (e.g. the Podman VM's, after a reboot), edit Toxiproxy API under Settings, or use http://auto:8474 to detect it."
+		if v.Toxiproxy.Builtin {
+			hint = "The built-in Toxiproxy runs inside Entropy: restart Entropy."
+		} else if v.Toxiproxy.Auto {
+			hint = fmt.Sprintf("Start its container; Entropy looks for it again every %d s.", int(RedetectInterval.Seconds()))
+		}
+		out = append(out, Problem{Kind: "toxiproxy", Subject: "Toxiproxy", Detail: "Toxiproxy is not reachable at " + v.Toxiproxy.API + ".", Hint: hint, Raw: st.Detail})
+		return out // every dependency check fails with it; their problems would only repeat this one
+	}
+	for _, d := range v.Dependencies {
+		if !d.Missing && d.Status.State == Unreachable {
+			out = append(out, Problem{Kind: "dependency", Subject: d.Name, Detail: d.Status.Detail, Hint: d.Status.Hint, Raw: d.Status.Raw})
+		}
+	}
+	for _, s := range v.Services {
+		if !s.Missing && s.Status.State == Unreachable {
+			out = append(out, Problem{Kind: "service", Subject: s.Name, Detail: s.Status.Detail, Hint: s.Status.Hint, Raw: s.Status.Raw})
+		}
+	}
+	return out
 }
 
 func faultStatus(f faults.Fault, checked Status) Status {

@@ -4,8 +4,19 @@ export type State = 'not_checked' | 'reachable' | 'unreachable' | 'fault_active'
 
 export interface Status {
   state: State
-  detail?: string
+  detail?: string // what is wrong, in plain words
+  hint?: string // what to do about it
+  raw?: string // the technical error behind detail
   checkedAt?: string
+}
+
+// Mirrors internal/app Problem: one thing that is down, and what to do.
+export interface Problem {
+  kind: 'toxiproxy' | 'dependency' | 'service' | 'config'
+  subject: string
+  detail: string
+  hint?: string
+  raw?: string
 }
 
 export interface SyncSummary {
@@ -172,6 +183,7 @@ export interface Experiment {
   // ones under the fault), partial (some only outside a fault: lower bounds), none.
   // minMaxDurationSec: set when the whole run may not fit in maxDurationSec; the smallest value that does.
   timing: { measured: 'full' | 'partial' | 'none'; warnings: string[]; note?: string; minMaxDurationSec?: number }
+  blockers: string[] // why a run started now would be inconclusive; empty when it can run
 }
 
 export interface Environment {
@@ -192,6 +204,7 @@ export interface Environment {
     detected?: { host: string; source: string }
   }
   lastSync: SyncResult
+  problems: Problem[] // why status isn't ready, with what to do
   dependencies: Dependency[]
   services: Service[]
 }
