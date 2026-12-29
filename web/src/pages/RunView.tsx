@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, type Experiment, type Run } from '../api'
+import { api, startedBy, type Experiment, type Run } from '../api'
 import { navigate } from '../route'
 import { RunBadge, seconds } from '../ui'
 import { breaks } from './ExperimentsList'
@@ -90,7 +90,7 @@ export function RunView({ id, onChanged }: { id: string; onChanged: () => void }
             <RunBadge run={run} />
           </div>
           <p className="muted small">
-            Version {run.version} · started {new Date(run.startedAt).toLocaleString()} · {seconds(run.startedAt, run.endedAt || undefined)}
+            Version {run.version} · started {new Date(run.startedAt).toLocaleString()}{startedBy(run) && <> by {startedBy(run)}</>} · {seconds(run.startedAt, run.endedAt || undefined)}
             {run.rerunOf && <> · rerun of <a onClick={() => navigate(`/runs/${run.rerunOf}`)}>{run.rerunOf}</a></>}
           </p>
         </div>

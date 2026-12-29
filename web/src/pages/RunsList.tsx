@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, type Run } from '../api'
+import { api, startedBy, type Run } from '../api'
 import { navigate } from '../route'
 import { RunBadge, seconds } from '../ui'
 
@@ -55,7 +55,10 @@ export function RunsList() {
                   <span className="name">{r.experiment}</span> <span className="muted small">v{r.version}</span>
                   {r.rerunOf && <div className="muted small">rerun of {r.rerunOf}</div>}
                 </td>
-                <td className="small">{new Date(r.startedAt).toLocaleString()}</td>
+                <td className="small">
+                  {new Date(r.startedAt).toLocaleString()}
+                  {startedBy(r) && <div className="muted">{startedBy(r)}</div>}
+                </td>
                 <td className="small">{r.endedAt ? seconds(r.startedAt, r.endedAt) : '…'}</td>
                 <td><RunBadge run={r} /></td>
                 <td className="small muted">{r.reason}</td>

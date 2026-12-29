@@ -74,6 +74,11 @@ func New(c *Client, version string) *mcp.Server {
 	// session") goes first in the next tool result, once.
 	s.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if ss, ok := req.GetSession().(*mcp.ServerSession); ok {
+				if p := ss.InitializeParams(); p != nil && p.ClientInfo != nil {
+					c.SetAgent(p.ClientInfo.Name)
+				}
+			}
 			res, err := next(ctx, method, req)
 			if r, ok := res.(*mcp.CallToolResult); ok && err == nil {
 				if n := c.TakeNotice(); n != "" {
@@ -274,7 +279,7 @@ func (t *tools) listRuns(ctx context.Context, _ *mcp.CallToolRequest, in listRun
 	}
 	var b strings.Builder
 	for _, r := range runs[:min(limit, len(runs))] {
-		fmt.Fprintf(&b, "- %s: %s v%d, %s: %s\n", r.ID, r.Experiment, r.Version, r.StartedAt.Local().Format("2006-01-02 15:04"), outcome(r))
+		fmt.Fprintf(&b, "- %s: %s v%d, %s%s: %s\n", r.ID, r.Experiment, r.Version, r.StartedAt.Local().Format("2006-01-02 15:04"), startedBy(r), outcome(r))
 	}
 	return text(b.String()), nil, nil
 }
@@ -306,6 +311,18 @@ func (t *tools) getRun(ctx context.Context, _ *mcp.CallToolRequest, in runIDInpu
 // maxEvents bounds the timeline in a report; runs rarely have more.
 const maxEvents = 200
 
+// startedBy is ", started by alice via ui", or "" for runs from before
+// Entropy recorded it.
+func startedBy(r Run) string {
+	switch {
+	case r.StartedBy != "" && r.StartedVia != "":
+		return fmt.Sprintf(", started by %s via %s", r.StartedBy, r.StartedVia)
+	case r.StartedVia != "":
+		return ", started via " + r.StartedVia
+	}
+	return ""
+}
+
 // report is a run as an agent needs it: the verdict first, then each
 // assertion, then the timeline.
 func report(r Run) string {
@@ -314,6 +331,7 @@ func report(r Run) string {
 	if r.RerunOf != "" {
 		fmt.Fprintf(&b, ", a rerun of %s", r.RerunOf)
 	}
+	b.WriteString(startedBy(r))
 	fmt.Fprintf(&b, "\nResult: %s\n", outcome(r))
 	if r.EndedAt != nil {
 		took := r.EndedAt.Sub(r.StartedAt)

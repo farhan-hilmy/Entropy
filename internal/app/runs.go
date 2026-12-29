@@ -179,6 +179,7 @@ func (a *App) startRun(ctx context.Context, run store.Run, snap runSnapshot, not
 	a.mu.Unlock()
 
 	run.Snapshot, run.State, run.StartedAt = raw, "preflight", time.Now().UTC()
+	run.StartedBy, run.StartedVia = osUser(), OriginOf(ctx).Via
 	if err := a.store.CreateRun(ctx, &run); err != nil {
 		cancel(nil)
 		a.mu.Lock()
