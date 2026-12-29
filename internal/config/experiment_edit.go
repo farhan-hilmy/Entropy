@@ -165,6 +165,9 @@ func parseExperimentText(text string) (Experiment, []string, error) {
 	strict := yaml.NewDecoder(bytes.NewReader([]byte(src)))
 	strict.KnownFields(true)
 	if err := strict.Decode(&exp); err != nil {
+		if err = explainYAML(err, experimentSections); strings.HasPrefix(err.Error(), "\n") {
+			return Experiment{}, nil, fmt.Errorf("experiment:%w", err)
+		}
 		return Experiment{}, nil, fmt.Errorf("experiment: %w", err)
 	}
 	return exp, lines, nil

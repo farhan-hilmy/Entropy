@@ -251,6 +251,37 @@ func TestLoadRejectsUnknownFields(t *testing.T) {
 	}
 }
 
+// yaml's own errors name Go types ("field kidn not found in type
+// config.Dependency"); Load says where the key is and what was meant.
+func TestLoadExplainsKeyAndTypeMistakes(t *testing.T) {
+	for _, tc := range []struct{ name, yaml, want string }{
+		{"typo", "dependencies:\n  - name: redis\n    kidn: redis\n",
+			`line 3: unknown key "kidn" in dependencies[]; did you mean "kind"?`},
+		{"case", "services:\n  - name: api\n    baseURL: http://localhost:8080\n",
+			`line 3: unknown key "baseURL" in services[]; did you mean "baseUrl"?`},
+		{"inline fault keys", "experiments:\n  - name: x\n    faults:\n      - dependency: redis\n        type: down\n        duratonSec: 5\n",
+			`line 6: unknown key "duratonSec" in experiments[].faults[]; did you mean "durationSec"?`},
+		{"nothing close", "colour: blue\n",
+			`line 1: unknown key "colour" in the top level; it takes environment, toxiproxy, dependencies, services, experiments`},
+		{"wrong type", "services:\n  - name: api\n    commands:\n      - name: c\n        run: x\n        timeoutSec: soon\n",
+			`line 6: expected a whole number, found "soon"`},
+		{"list for text", "environment:\n  name: [a, b]\n",
+			`line 2: expected text, found a list`},
+		{"duplicate", "environment:\n  name: a\n  name: b\n", // yaml's own message is clear
+			`line 3: mapping key "name" already defined at line 2`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load(write(t, tc.yaml))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v\nwant it to contain %s", err, tc.want)
+			}
+			if strings.Contains(err.Error(), "config.") {
+				t.Errorf("the error still names a Go type: %v", err)
+			}
+		})
+	}
+}
+
 func TestSetContainerHost(t *testing.T) {
 	cfg, err := Load(write(t, `
 toxiproxy:

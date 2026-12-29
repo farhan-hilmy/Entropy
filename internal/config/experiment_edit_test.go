@@ -178,6 +178,15 @@ func TestInvalidExperimentChangesNothing(t *testing.T) {
 	}
 }
 
+func TestExperimentEditorExplainsATypo(t *testing.T) {
+	path, snap := snapshot(t, experimentFixture)
+	_, err := Apply(path, snap.Hash, Edit{Experiment: &ExperimentText{Name: "redis-outage",
+		YAML: strings.Replace(redisOutageText, "description:", "descripton:", 1)}})
+	if err == nil || !strings.Contains(err.Error(), `unknown key "descripton" in the experiment; did you mean "description"?`) {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestRenameExperiment(t *testing.T) {
 	path, snap := snapshot(t, experimentFixture)
 	text := strings.Replace(redisOutageText, "name: redis-outage", "name: redis-down", 1)
