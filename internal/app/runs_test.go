@@ -356,11 +356,15 @@ func TestRerunRepeatsTheRunExactlyWhereThingsAreNow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	again, err := f.app.Rerun(context.Background(), orig.ID)
+	again, err := f.app.Rerun(WithOrigin(context.Background(), Origin{Via: "mcp: claude-code"}), orig.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := f.waitDone(t, again.ID)
+	// Who ran what: the first run came without an origin, the rerun from an agent.
+	if orig.StartedVia != "api" || r.StartedVia != "mcp: claude-code" || r.StartedBy != osUser() {
+		t.Errorf("started via %q, then %q by %q; want api, then mcp: claude-code by %q", orig.StartedVia, r.StartedVia, r.StartedBy, osUser())
+	}
 	if r.Verdict != VerdictPassed || r.Version != 1 || r.RerunOf != orig.ID {
 		t.Fatalf("rerun: %s (%s), v%d, rerun of %q; want passed, v1, rerun of %s\n%s", r.Verdict, r.Reason, r.Version, r.RerunOf, orig.ID, timeline(r))
 	}

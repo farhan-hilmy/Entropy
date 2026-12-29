@@ -161,6 +161,8 @@ export interface Run {
   experiment: string
   version: number
   rerunOf?: string // the run this one repeats exactly
+  startedBy?: string // the OS account Entropy runs as
+  startedVia?: string // ui, "mcp: <agent>" or api
   state: string
   verdict?: Verdict
   reason?: string
@@ -271,6 +273,17 @@ export interface ExperimentSource {
 export interface EditResult {
   hash: string
   sync: SyncResult
+}
+
+// Every request says it comes from the UI, so runs started here are recorded as such.
+function fetch(input: string, init: RequestInit = {}): Promise<Response> {
+  return window.fetch(input, { ...init, headers: { 'X-Entropy-Client': 'ui', ...(init.headers as Record<string, string>) } })
+}
+
+// "alice via ui", or '' for runs from before Entropy recorded it.
+export function startedBy(r: Run): string {
+  if (r.startedBy && r.startedVia) return `${r.startedBy} via ${r.startedVia}`
+  return r.startedVia ? `via ${r.startedVia}` : ''
 }
 
 async function errorFrom(res: Response): Promise<Error> {

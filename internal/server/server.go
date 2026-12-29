@@ -232,7 +232,29 @@ func New(a *app.App, ui fs.FS) http.Handler {
 	})
 
 	mux.Handle("/", spa(ui))
-	return mux
+	return withOrigin(mux)
+}
+
+// withOrigin records where each request came from, from the X-Entropy-Client
+// header the UI and entropy mcp send (with X-Entropy-Agent, the agent's name);
+// runs keep it in their history. Anything else counts as api.
+func withOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		via := "api"
+		switch r.Header.Get("X-Entropy-Client") {
+		case "ui":
+			via = "ui"
+		case "mcp":
+			via = "mcp"
+			if agent := strings.TrimSpace(r.Header.Get("X-Entropy-Agent")); agent != "" {
+				if len(agent) > 64 {
+					agent = agent[:64]
+				}
+				via += ": " + agent
+			}
+		}
+		next.ServeHTTP(w, r.WithContext(app.WithOrigin(r.Context(), app.Origin{Via: via})))
+	})
 }
 
 func writeError(w http.ResponseWriter, err error) {

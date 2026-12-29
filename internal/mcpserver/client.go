@@ -24,6 +24,14 @@ type Client struct {
 	Starter *Starter
 	mu      sync.Mutex
 	notice  string // said once in the next tool result, e.g. that Entropy was started
+	agent   string // the MCP client's name, e.g. claude-code; runs record it
+}
+
+// SetAgent names the agent calling, for the run history.
+func (c *Client) SetAgent(name string) {
+	c.mu.Lock()
+	c.agent = name
+	c.mu.Unlock()
 }
 
 // TakeNotice returns the pending notice, once.
@@ -76,6 +84,12 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
+		req.Header.Set("X-Entropy-Client", "mcp")
+		c.mu.Lock()
+		if c.agent != "" {
+			req.Header.Set("X-Entropy-Agent", c.agent)
+		}
+		c.mu.Unlock()
 		res, err := c.http.Do(req)
 		if err != nil {
 			var ue *url.Error
@@ -329,6 +343,8 @@ type Run struct {
 	Experiment string     `json:"experiment"`
 	Version    int        `json:"version"`
 	RerunOf    string     `json:"rerunOf"`
+	StartedBy  string     `json:"startedBy"`
+	StartedVia string     `json:"startedVia"`
 	State      string     `json:"state"`
 	Verdict    string     `json:"verdict"`
 	Reason     string     `json:"reason"`
