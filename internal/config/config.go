@@ -138,7 +138,11 @@ func decode(data []byte, path string) (*Config, error) {
 		if errors.Is(err, io.EOF) {
 			return nil, fmt.Errorf("%s: file is empty", path)
 		}
-		return nil, fmt.Errorf("%s: %w", path, withHint(err))
+		err = withHint(explainYAML(err, configSections))
+		if strings.HasPrefix(err.Error(), "\n") {
+			return nil, fmt.Errorf("%s:%w", path, err)
+		}
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &cfg, nil
 }

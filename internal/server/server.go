@@ -231,6 +231,10 @@ func New(a *app.App, ui fs.FS) http.Handler {
 		writeJSON(w, http.StatusOK, run)
 	})
 
+	// A mistyped API path gets a JSON 404, not the UI's page with a 200.
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such API endpoint: " + r.Method + " " + r.URL.Path})
+	})
 	mux.Handle("/", spa(ui))
 	return withOrigin(mux)
 }
